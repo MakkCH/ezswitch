@@ -1,0 +1,169 @@
+Screen {
+    background: $background;
+    color: $foreground;
+}
+
+ToastRack {
+    dock: top;
+    align: right top;
+    margin-top: 1;
+    margin-right: 2;
+    margin-bottom: 0;
+}
+
+Toast {
+    width: 72;
+    max-width: 70%;
+}
+
+#layout {
+    height: 1fr;
+}
+
+#providers-pane {
+    layout: vertical;
+    width: 1fr;
+    padding: 1 2 1 2;
+}
+
+#app-tabs-pane {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#workspace {
+    height: 1fr;
+}
+
+#provider-component {
+    layout: vertical;
+    width: 2fr;
+    min-width: 34;
+    max-width: 56;
+    padding-right: 2;
+}
+
+#providers-list {
+    width: 100%;
+}
+
+#providers-summary {
+    min-height: 2;
+    padding: 0 1;
+    margin-bottom: 1;
+    border-left: thick $primary 30%;
+}
+
+#create-provider {
+    width: 100%;
+    margin-top: 1;
+}
+
+/*
+ * The inspector owns the selected provider context: details first, destructive
+ * and mutating actions next, then optional model cache management. This avoids
+ * scattering related controls across separate edges of the screen.
+ */
+#inspector-pane {
+    layout: vertical;
+    width: 3fr;
+    min-width: 44;
+    padding: 0 0 0 2;
+    border-left: solid $border-blurred;
+}
+
+.section-title {
+    color: $text-secondary;
+    text-style: bold;
+    margin-bottom: 0;
+}
+
+ListView {
+    height: 1fr;
+    border: none;
+    background: $surface;
+}
+
+ListItem {
+    padding: 1 2;
+    min-height: 4;
+}
+
+#models-list ListItem.--highlight {
+    background: $warning-muted;
+    color: $foreground;
+    text-style: none;
+}
+
+#providers-list ListItem.--highlight {
+    background: $primary-muted;
+    color: $foreground;
+    text-style: none;
+}
+
+#providers-list:focus {
+    background-tint: 0%;
+}
+
+#providers-list:focus > ListItem.-highlight {
+    background: $primary-muted;
+    color: $foreground;
+    text-style: none;
+}
+
+#app-tabs Tab.-active {
+    text-style: bold;
+}
+
+#provider-summary {
+    min-height: 1;
+    padding: 0;
+    margin-bottom: 1;
+}
+
+#models-title {
+    margin-bottom: 1;
+}
+
+#models-list {
+    height: 1fr;
+    min-height: 8;
+}
+
+#models-list ListItem {
+    padding: 0 1;
+    height: 1;
+    min-height: 1;
+}
+
+#details {
+    min-height: 8;
+    border: round $border;
+    background: $surface;
+    color: $foreground;
+    padding: 1 2;
+    margin-bottom: 0;
+}
+
+#actions {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#model-summary {
+    min-height: 2;
+    padding: 0 1;
+    margin-bottom: 1;
+    border-left: thick $border-blurred;
+}
+
+#model-actions {
+    height: auto;
+    margin-top: 1;
+}
+
+#actions Button,
+#model-actions Button {
+    width: 1fr;
+    margin-right: 1;
+}

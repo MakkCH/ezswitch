@@ -1,0 +1,1 @@
+"""Builtin ezswitch app plugins."""

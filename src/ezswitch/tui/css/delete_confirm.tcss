@@ -1,0 +1,32 @@
+DeleteConfirmScreen {
+    align: center middle;
+}
+
+#delete-confirm {
+    width: 70;
+    height: auto;
+    max-height: 95%;
+    padding: 1 3;
+    border: round $border-blurred;
+    background: $surface;
+}
+
+.title {
+    color: $error;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#details {
+    border: round $border-blurred;
+    padding: 1 2;
+    margin-bottom: 1;
+}
+
+#delete-buttons {
+    height: auto;
+}
+
+Button {
+    margin-right: 1;
+}
