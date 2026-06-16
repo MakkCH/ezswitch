@@ -15,12 +15,26 @@ from ezswitch.tui.screens import (
     ProviderFormResult,
     ProviderFormScreen,
 )
-from ezswitch.tui.store import sorted_provider_items
 from textual.widget import Widget
 from textual.widgets import Input, ListView, Static, Tab, Tabs, TextArea
 
 FAST_ID = "11111111-1111-4111-8111-111111111111"
 SLOW_ID = "22222222-2222-4222-8222-222222222222"
+
+
+def app_plugin_source(
+    class_name: str = "Demo",
+    *,
+    display_name: str = "Demo",
+    body: str = "pass",
+) -> str:
+    return (
+        "from ezswitch.core.plugins import AppPlugin\n\n"
+        f"class {class_name}(AppPlugin):\n"
+        f"    display_name = {display_name!r}\n\n"
+        "    def switch(self, provider):\n"
+        f"        {body}\n"
+    )
 
 
 def test_entrypoint_runs_textual_app(monkeypatch) -> None:
@@ -45,9 +59,12 @@ def test_textual_app_switches_selected_provider(monkeypatch, tmp_path) -> None:
     user_apps.mkdir(parents=True)
     (user_apps / "demo.py").write_text(
         f"from pathlib import Path\n"
-        f"def switch(provider):\n"
-        f"    Path({str(output)!r}).write_text("
-        f"f'{{provider.name}}|{{provider.model}}', encoding='utf-8')\n",
+        + app_plugin_source(
+            body=(
+                f"Path({str(output)!r}).write_text("
+                "f'{provider.name}|{provider.model}', encoding='utf-8')"
+            )
+        ),
         encoding="utf-8",
     )
     (config_home / "demo.providers.json").write_text(
@@ -92,9 +109,7 @@ def test_textual_app_create_edit_delete_provider(monkeypatch, tmp_path) -> None:
     config_home = tmp_path / "config"
     user_apps = config_home / "apps"
     user_apps.mkdir(parents=True)
-    (user_apps / "demo.py").write_text(
-        "def switch(provider):\n    pass\n", encoding="utf-8"
-    )
+    (user_apps / "demo.py").write_text(app_plugin_source(), encoding="utf-8")
     monkeypatch.setattr(config, "config_home", config_home)
     monkeypatch.setattr(config, "user_apps_dir", user_apps)
 
@@ -134,9 +149,7 @@ def test_textual_delete_confirm_returns_to_provider_list(monkeypatch, tmp_path) 
     config_home = tmp_path / "config"
     user_apps = config_home / "apps"
     user_apps.mkdir(parents=True)
-    (user_apps / "demo.py").write_text(
-        "def switch(provider):\n    pass\n", encoding="utf-8"
-    )
+    (user_apps / "demo.py").write_text(app_plugin_source(), encoding="utf-8")
     (config_home / "demo.providers.json").write_text(
         json.dumps(
             {
@@ -166,7 +179,7 @@ def test_textual_delete_confirm_returns_to_provider_list(monkeypatch, tmp_path) 
         async with app.run_test() as pilot:
             await app.choose_app("demo")
             await app.choose_provider(FAST_ID)
-            app.action_delete()
+            app.open_delete_confirm()
             await pilot.pause()
 
             assert isinstance(app.screen, DeleteConfirmScreen)
@@ -194,9 +207,7 @@ def test_textual_delete_last_provider_shows_empty_state(monkeypatch, tmp_path) -
     config_home = tmp_path / "config"
     user_apps = config_home / "apps"
     user_apps.mkdir(parents=True)
-    (user_apps / "demo.py").write_text(
-        "def switch(provider):\n    pass\n", encoding="utf-8"
-    )
+    (user_apps / "demo.py").write_text(app_plugin_source(), encoding="utf-8")
     monkeypatch.setattr(config, "config_home", config_home)
     monkeypatch.setattr(config, "user_apps_dir", user_apps)
 
@@ -209,7 +220,7 @@ def test_textual_delete_last_provider_shows_empty_state(monkeypatch, tmp_path) -
             )
             await pilot.pause()
 
-            app.action_delete()
+            app.open_delete_confirm()
             await pilot.pause()
             assert isinstance(app.screen, DeleteConfirmScreen)
 
@@ -237,9 +248,7 @@ def test_textual_edit_delete_opens_confirmation(monkeypatch, tmp_path) -> None:
     config_home = tmp_path / "config"
     user_apps = config_home / "apps"
     user_apps.mkdir(parents=True)
-    (user_apps / "demo.py").write_text(
-        "def switch(provider):\n    pass\n", encoding="utf-8"
-    )
+    (user_apps / "demo.py").write_text(app_plugin_source(), encoding="utf-8")
     monkeypatch.setattr(config, "config_home", config_home)
     monkeypatch.setattr(config, "user_apps_dir", user_apps)
 
@@ -262,7 +271,7 @@ def test_textual_edit_delete_opens_confirmation(monkeypatch, tmp_path) -> None:
     asyncio.run(run_app())
 
 
-def test_textual_main_actions_show_delete_and_hide_refresh() -> None:
+def test_textual_main_controls_show_delete_and_hide_refresh() -> None:
     """The main view exposes delete again while refresh stays removed."""
 
     async def run_app() -> None:
@@ -289,13 +298,11 @@ def test_textual_apps_render_as_tabs(monkeypatch, tmp_path) -> None:
     user_apps = config_home / "apps"
     user_apps.mkdir(parents=True)
     (user_apps / "alpha.py").write_text(
-        "__name__ = 'Alpha Meta'\n"
-        "def switch(provider):\n    pass\n",
+        app_plugin_source("Alpha", display_name="Alpha Meta"),
         encoding="utf-8",
     )
     (user_apps / "beta.py").write_text(
-        "__name__ = 'Beta Meta'\n"
-        "def switch(provider):\n    pass\n",
+        app_plugin_source("Beta", display_name="Beta Meta"),
         encoding="utf-8",
     )
     monkeypatch.setattr(config, "config_home", config_home)
@@ -330,9 +337,7 @@ def test_textual_sync_and_clear_provider_models(monkeypatch, tmp_path) -> None:
     config_home = tmp_path / "config"
     user_apps = config_home / "apps"
     user_apps.mkdir(parents=True)
-    (user_apps / "demo.py").write_text(
-        "def switch(provider):\n    pass\n", encoding="utf-8"
-    )
+    (user_apps / "demo.py").write_text(app_plugin_source(), encoding="utf-8")
     monkeypatch.setattr(config, "config_home", config_home)
     monkeypatch.setattr(config, "user_apps_dir", user_apps)
     monkeypatch.setattr(
@@ -385,9 +390,7 @@ def test_textual_model_pane_tracks_provider_model(monkeypatch, tmp_path) -> None
     config_home = tmp_path / "config"
     user_apps = config_home / "apps"
     user_apps.mkdir(parents=True)
-    (user_apps / "demo.py").write_text(
-        "def switch(provider):\n    pass\n", encoding="utf-8"
-    )
+    (user_apps / "demo.py").write_text(app_plugin_source(), encoding="utf-8")
     (config_home / "demo.providers.json").write_text(
         json.dumps(
             {
@@ -434,9 +437,7 @@ def test_selection_refresh_does_not_animate_content_sideways(
     config_home = tmp_path / "config"
     user_apps = config_home / "apps"
     user_apps.mkdir(parents=True)
-    (user_apps / "demo.py").write_text(
-        "def switch(provider):\n    pass\n", encoding="utf-8"
-    )
+    (user_apps / "demo.py").write_text(app_plugin_source(), encoding="utf-8")
     (config_home / "demo.providers.json").write_text(
         json.dumps(
             {
@@ -615,7 +616,7 @@ def test_provider_display_order_and_row_text() -> None:
         ),
     }
 
-    ordered = [provider for _, provider in sorted_provider_items(providers)]
+    ordered = sorted(providers.values(), key=lambda provider: provider.name.lower())
 
     assert [provider.name for provider in ordered] == ["alpha", "zeta"]
     assert provider_row(ordered[0]) == (

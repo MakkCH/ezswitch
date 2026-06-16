@@ -13,10 +13,12 @@ def test_user_plugin_overrides_builtin(monkeypatch, tmp_path) -> None:
     user_apps = config_home / "apps"
     user_apps.mkdir(parents=True)
     (user_apps / "codex.py").write_text(
-        "__name__ = 'User Codex'\n"
-        "__description__ = 'override'\n"
-        "def switch(provider):\n"
-        "    pass\n",
+        "from ezswitch.core.plugins import AppPlugin\n\n"
+        "class UserCodex(AppPlugin):\n"
+        "    display_name = 'User Codex'\n"
+        "    description = 'override'\n\n"
+        "    def switch(self, provider):\n"
+        "        pass\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(config, "config_home", config_home)

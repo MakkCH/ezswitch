@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from ezswitch.core.editors import json_editor, toml_editor, yaml_editor
+from ezswitch.core.editors import JsonEditor, TomlEditor, YamlEditor
 
 
 def test_json_editor_update_skips_none(tmp_path) -> None:
     """Updating with None leaves the existing value untouched."""
 
     path = tmp_path / "auth.json"
-    editor = json_editor(path)
+    editor = JsonEditor(path)
 
     editor.set("auth_mode", "apikey")
     editor.update("auth_mode", None)
@@ -25,7 +25,7 @@ def test_json_editor_uses_stdlib_json_round_trip(tmp_path) -> None:
     path = tmp_path / "auth.json"
     path.write_text('{"auth_mode": "old", "nested": {"x": 1}}\n', encoding="utf-8")
 
-    json_editor(path).set("auth_mode", "apikey")
+    JsonEditor(path).set("auth_mode", "apikey")
 
     assert (
         path.read_text(encoding="utf-8")
@@ -39,10 +39,10 @@ def test_yaml_editor_preserves_comments(tmp_path) -> None:
     path = tmp_path / "config.yaml"
     path.write_text("# hello\nprovider: old\n", encoding="utf-8")
 
-    yaml_editor(path).set("provider", "new")
+    YamlEditor(path).set("provider", "new")
 
     assert path.read_text(encoding="utf-8").startswith("# hello\n")
-    assert yaml_editor(path).get("provider") == "new"
+    assert YamlEditor(path).get("provider") == "new"
 
 
 def test_yaml_editor_preserves_quotes_comments_and_flow_style(tmp_path) -> None:
@@ -57,7 +57,7 @@ def test_yaml_editor_preserves_quotes_comments_and_flow_style(tmp_path) -> None:
         encoding="utf-8",
     )
 
-    yaml_editor(path).set("provider", "new")
+    YamlEditor(path).set("provider", "new")
     text = path.read_text(encoding="utf-8")
 
     assert "# top comment" in text
@@ -74,14 +74,14 @@ def test_yaml_editor_rejects_non_mapping_root(tmp_path) -> None:
     path.write_text("- a\n- b\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="YAML config must be a mapping"):
-        yaml_editor(path).set("provider", "new")
+        YamlEditor(path).set("provider", "new")
 
 
 def test_toml_editor_sets_nested_values(tmp_path) -> None:
     """TOML editor creates intermediate tables for dotted selectors."""
 
     path = tmp_path / "config.toml"
-    editor = toml_editor(path)
+    editor = TomlEditor(path)
 
     editor.set("model_providers.custom.base_url", "https://example.com")
 
@@ -102,7 +102,7 @@ def test_toml_editor_preserves_comments_inline_tables_and_spacing(tmp_path) -> N
         encoding="utf-8",
     )
 
-    editor = toml_editor(path)
+    editor = TomlEditor(path)
     editor.set("model", "new")
     editor.set("model_providers.custom.base_url", "https://new.example")
     text = path.read_text(encoding="utf-8")
@@ -118,7 +118,7 @@ def test_toml_editor_creates_missing_parents_as_tables(tmp_path) -> None:
 
     path = tmp_path / "config.toml"
 
-    toml_editor(path).set("a.b.c", "value")
+    TomlEditor(path).set("a.b.c", "value")
 
     assert "[a.b]" in path.read_text(encoding="utf-8")
-    assert toml_editor(path).get("a.b.c") == "value"
+    assert TomlEditor(path).get("a.b.c") == "value"

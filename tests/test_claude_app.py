@@ -29,7 +29,7 @@ def test_claude_switch_updates_settings_json(monkeypatch, tmp_path) -> None:
     )
     monkeypatch.setattr(claude, "SETTINGS_PATH", settings)
 
-    claude.switch(
+    claude.Claude("claude", settings).switch(
         Provider(
             name="routeai",
             base_url="https://api.routeai.cc",
@@ -67,7 +67,7 @@ def test_claude_switch_keeps_existing_model_when_provider_model_is_empty(
     )
     monkeypatch.setattr(claude, "SETTINGS_PATH", settings)
 
-    claude.switch(
+    claude.Claude("claude", settings).switch(
         Provider(
             name="routeai",
             base_url="https://api.routeai.cc",

@@ -34,8 +34,6 @@ class Inspector(Widget):
             super().__init__()
 
     def compose(self) -> ComposeResult:
-        """Compose provider metadata, action buttons, and model list."""
-
         yield Static("Selected provider", classes="section-title")
         yield Static("", id="provider-summary")
         yield Static(provider_details(None), id="details")
@@ -50,18 +48,13 @@ class Inspector(Widget):
             yield Button("Sync", variant="primary", id="sync-models", flat=True)
             yield Button("Clear", id="clear-models", flat=True)
 
-    async def set_provider(self, provider: Provider | None) -> None:
-        """Replace inspector state and redraw dependent sections."""
-
-        self.provider = provider
+    async def render_provider(self) -> None:
         self.update_provider_summary()
         self.update_details()
         self.update_model_summary()
         await self.render_models()
 
     async def render_models(self) -> None:
-        """Render the provider's synced models and restore current-model focus."""
-
         models_list = self.query_one("#models-list", ListView)
         models_title = self.query_one("#models-title", Static)
         await models_list.clear()
@@ -85,21 +78,14 @@ class Inspector(Widget):
         )
 
     def update_details(self) -> None:
-        """Render selected provider fields."""
-
-        details = self.query_one("#details", Static)
-        details.update(provider_details(self.provider))
+        self.query_one("#details", Static).update(provider_details(self.provider))
 
     def update_model_summary(self) -> None:
-        """Render model cache count and current-model status."""
-
         self.query_one("#model-summary", Static).update(model_summary(self.provider))
 
     def update_provider_summary(self) -> None:
-        """Render a short provider overview above the detail block."""
-
-        summary = self.query_one("#provider-summary", Static)
         provider = self.provider
+        summary = self.query_one("#provider-summary", Static)
         if provider is None:
             summary.update(
                 "[dim $text-muted]Choose a provider to inspect auth and model metadata.[/]"
@@ -111,14 +97,10 @@ class Inspector(Widget):
         )
 
     def focus_models(self) -> None:
-        """Focus the model ListView."""
-
         self.query_one("#models-list", ListView).focus()
 
     @on(Button.Pressed)
     def press_action(self, event: Button.Pressed) -> None:
-        """Translate inspector buttons into compact action messages."""
-
         if event.button.id is None:
             return
         event.stop()
@@ -126,8 +108,6 @@ class Inspector(Widget):
 
     @on(ListView.Selected, "#models-list")
     def select_model(self, event: ListView.Selected) -> None:
-        """Translate ListView's generic selected event into a model message."""
-
         if event.item.name is None:
             return
         event.stop()

@@ -31,16 +31,15 @@ def fetch_provider_models(provider: Provider) -> tuple[str, ...]:
 def model_list_url(provider: Provider) -> str:
     """Return the explicit models endpoint used for model sync."""
 
-    explicit_url = clean_string(provider.get("models_url"))
-    if explicit_url is not None:
-        return explicit_url
+    if provider.models_url:
+        return provider.models_url
     parsed = urlsplit(provider.base_url.strip())
     segments = [segment for segment in parsed.path.split("/") if segment]
-    if "v1" in segments:
-        version_index = segments.index("v1")
-        path = "/" + "/".join([*segments[: version_index + 1], "models"])
-    else:
-        path = "/v1/models"
+    path = (
+        "/" + "/".join([*segments[: segments.index("v1") + 1], "models"])
+        if "v1" in segments
+        else "/v1/models"
+    )
     return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 
@@ -66,38 +65,29 @@ def normalize_model_payload(payload: object) -> tuple[str, ...]:
     if not isinstance(items, Iterable) or isinstance(items, (str, bytes, dict)):
         raise ValueError("model payload must contain a list of models")
 
-    models: list[str] = []
-    seen: set[str] = set()
-    for item in items:
-        model = extract_model_name(item)
-        if model is None or model in seen:
-            continue
-        seen.add(model)
-        models.append(model)
-    return tuple(models)
+    return tuple(
+        dict.fromkeys(
+            model
+            for item in items
+            if (model := extract_model_name(item)) is not None
+        )
+    )
 
 
 def extract_model_name(item: object) -> str | None:
     """Extract a model name from a list item."""
 
-    if isinstance(item, str):
-        model = item.strip()
-        return model or None
-    if not isinstance(item, dict):
-        return None
-    for key in ("id", "name", "model"):
-        value = item.get(key)
-        if isinstance(value, str):
-            model = value.strip()
-            if model:
-                return model
-    return None
-
-
-def clean_string(value: object) -> str | None:
-    """Return a stripped string or ``None`` for non-string/blank values."""
-
-    if not isinstance(value, str):
-        return None
-    value = value.strip()
-    return value or None
+    match item:
+        case str() as value:
+            return value.strip() or None
+        case dict() as values:
+            return next(
+                (
+                    value.strip()
+                    for key in ("id", "name", "model")
+                    if isinstance((value := values.get(key)), str) and value.strip()
+                ),
+                None,
+            )
+        case _:
+            return None

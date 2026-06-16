@@ -11,7 +11,6 @@ from textual.widgets import Button, ListItem, ListView, Static
 
 from ezswitch.core.provider import Provider
 from ezswitch.tui.formatting import escape_markup, provider_row
-from ezswitch.tui.store import sorted_provider_items
 
 
 class ProviderList(Widget):
@@ -28,40 +27,23 @@ class ProviderList(Widget):
             self.provider_id = provider_id
             super().__init__()
 
-    class ActionRequested(Message):
-        """Message posted when the provider pane requests an app-level action."""
+    class CreateRequested(Message):
+        """Message posted when the create button is pressed."""
 
-        def __init__(self, action: str) -> None:
-            self.action = action
-            super().__init__()
+        pass
 
     def compose(self) -> ComposeResult:
-        """Compose the provider summary and interactive row list."""
-
         yield Static("", id="providers-summary")
         yield ListView(id="providers-list")
         yield Button("Create", variant="primary", id="create-provider", flat=True)
 
-    async def set_providers(
-        self,
-        providers: dict[str, Provider],
-        active_provider_id: str | None,
-        selected_provider_id: str | None,
-    ) -> None:
-        """Replace provider state and redraw the row list."""
-
-        self.providers = dict(providers)
-        self.active_provider_id = active_provider_id
-        self.selected_provider_id = selected_provider_id
-        await self.render_providers()
-
     async def render_providers(self) -> None:
-        """Render provider rows and restore the selected row."""
-
         self.update_summary()
         provider_list = self.query_one("#providers-list", ListView)
         await provider_list.clear()
-        ordered_items = sorted_provider_items(self.providers)
+        ordered_items = sorted(
+            self.providers.items(), key=lambda item: item[1].name.lower()
+        )
         await provider_list.extend(
             ListItem(
                 Static(
@@ -82,9 +64,6 @@ class ProviderList(Widget):
         )
 
     def update_summary(self) -> None:
-        """Show compact provider context above the list."""
-
-        summary = self.query_one("#providers-summary", Static)
         selected = self.providers.get(self.selected_provider_id or "")
         active = self.providers.get(self.active_provider_id or "")
         selected_text = (
@@ -92,21 +71,17 @@ class ProviderList(Widget):
         )
         active_text = escape_markup(active.name) if active is not None else "none"
         provider_label = "provider" if len(self.providers) == 1 else "providers"
-        summary.update(
+        self.query_one("#providers-summary", Static).update(
             f"[bold $text-secondary]Selected[/] [$primary]{selected_text}[/]  "
             f"[bold $text-secondary]Active[/] [$success]{active_text}[/]\n"
             f"[bold $primary]{len(self.providers)}[/] {provider_label} loaded"
         )
 
     def focus_list(self) -> None:
-        """Focus the concrete provider ListView."""
-
         self.query_one("#providers-list", ListView).focus()
 
     @on(ListView.Selected, "#providers-list")
     def select_provider(self, event: ListView.Selected) -> None:
-        """Translate ListView's generic selected event into a provider message."""
-
         if event.item.name is None:
             return
         event.stop()
@@ -114,6 +89,4 @@ class ProviderList(Widget):
 
     @on(Button.Pressed, "#create-provider")
     def request_create(self) -> None:
-        """Route the local create button back to the app."""
-
-        self.post_message(self.ActionRequested("create"))
+        self.post_message(self.CreateRequested())

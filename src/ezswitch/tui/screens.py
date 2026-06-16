@@ -49,44 +49,46 @@ class ProviderFormScreen(ModalScreen[Optional[ProviderFormResult]]):
     def compose(self) -> ComposeResult:
         """Compose the form."""
 
-        existing = self.existing
         with VerticalScroll(id="provider-form"):
             yield Static(self.form_title, classes="title")
-            yield Label("Name", classes="field-label")
-            yield Input(
-                existing.name if existing else "",
-                placeholder="Provider name",
-                id="name",
-            )
-            yield Label("Base URL", classes="field-label")
-            yield Input(
-                existing.base_url if existing else "",
-                placeholder="https://example.com/v1",
-                id="base_url",
-            )
-            yield Label("API key", classes="field-label")
-            yield Input(
-                "",
-                placeholder=api_key_placeholder(existing),
+            yield from self.input_field("Name", "name", "Provider name")
+            yield from self.input_field("Base URL", "base_url", "https://example.com/v1")
+            yield from self.input_field(
+                "API key",
+                "api_key",
+                api_key_placeholder(self.existing),
                 password=True,
-                id="api_key",
+                value="",
             )
-            yield Label("Model", classes="field-label")
-            yield Input(
-                existing.model if existing and existing.model else "",
-                placeholder="Optional",
-                id="model",
-            )
+            yield from self.input_field("Model", "model", "Optional")
             yield Label("Note", classes="field-label")
-            yield TextArea(
-                existing.note if existing and existing.note else "", id="note"
-            )
+            yield TextArea(self.value("note"), id="note")
             yield Static("", id="status")
             with Horizontal(id="buttons"):
                 yield Button("Save", variant="success", id="save", flat=True)
-                if existing is not None:
+                if self.existing is not None:
                     yield Button("Delete", variant="error", id="delete", flat=True)
                 yield Button("Cancel", variant="default", id="cancel", flat=True)
+
+    def value(self, field: str) -> str:
+        return str(getattr(self.existing, field) or "") if self.existing else ""
+
+    def input_field(
+        self,
+        label: str,
+        field: str,
+        placeholder: str,
+        *,
+        password: bool = False,
+        value: str | None = None,
+    ) -> ComposeResult:
+        yield Label(label, classes="field-label")
+        yield Input(
+            self.value(field) if value is None else value,
+            placeholder=placeholder,
+            password=password,
+            id=field,
+        )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """Handle form buttons."""
@@ -174,9 +176,7 @@ class DeleteConfirmScreen(ModalScreen[bool]):
 def api_key_placeholder(existing: Optional[Provider]) -> str:
     """Return the API key placeholder for create or edit mode."""
 
-    if existing is None:
-        return "Required"
-    return "Leave blank to keep current key"
+    return "Required" if existing is None else "Leave blank to keep current key"
 
 
 def error_message(exc: ValueError | ValidationError) -> str:

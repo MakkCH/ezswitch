@@ -58,4 +58,5 @@ provider's `model` field. `Clear` empties the cached `model_list`. `Switch`
 applies the currently selected provider as-is.
 
 App plugins live in the package builtin app directory or in `~/.config/ezswitch/apps/`.
+Each plugin defines an `AppPlugin` subclass with `display_name`, `description`, and a `switch(provider)` method.
 User apps overwrite builtin apps with the same filename.

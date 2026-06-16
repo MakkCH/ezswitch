@@ -9,23 +9,18 @@ from textual import on
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.geometry import Offset
+from textual.reactive import reactive
 from textual.types import CSSPathType
 from textual.widgets import Footer, Header
 
 from ezswitch.core.models import fetch_provider_models
-from ezswitch.core.plugins import AppPlugin, discover_apps, load_switch
+from ezswitch.core.plugins import AppPlugin, discover_apps
 from ezswitch.core.provider import (
     Provider,
     load_provider_config,
-    load_providers,
     save_providers,
 )
 from ezswitch.tui.components import AppSidebar, Inspector, ProviderList
-from ezswitch.tui.store import (
-    next_provider_after_delete,
-    resolve_provider_selection,
-    sorted_provider_items,
-)
 from ezswitch.tui.screens import (
     DeleteConfirmScreen,
     ProviderFormResult,
@@ -37,6 +32,11 @@ class EzSwitchApp(App[None]):
     """Full-screen Textual provider switcher."""
 
     CSS_PATH: ClassVar[CSSPathType | None] = "css/app.tcss"
+    apps: reactive[dict[str, AppPlugin]] = reactive({})
+    providers: reactive[dict[str, Provider]] = reactive({})
+    selected_app_name: reactive[str | None] = reactive(None)
+    selected_provider_id: reactive[str | None] = reactive(None)
+    active_provider_id: reactive[str | None] = reactive(None)
 
     BINDINGS = [
         ("q", "quit", "Quit"),
@@ -49,11 +49,6 @@ class EzSwitchApp(App[None]):
         """Create the Textual app."""
 
         super().__init__()
-        self.apps: dict[str, AppPlugin] = {}
-        self.providers: dict[str, Provider] = {}
-        self.selected_app_name: str | None = None
-        self.selected_provider_id: str | None = None
-        self.active_provider_id: str | None = None
         self.editing_provider_id: str | None = None
         self.animated_toast_ids: set[str] = set()
 
@@ -87,15 +82,11 @@ class EzSwitchApp(App[None]):
 
         await self.choose_provider(event.provider_id)
 
-    @on(ProviderList.ActionRequested)
-    def route_provider_action(self, event: ProviderList.ActionRequested) -> None:
-        """Route provider-pane button messages to app-level actions."""
+    @on(ProviderList.CreateRequested)
+    def create_provider(self) -> None:
+        """Open the create form from the provider-list component."""
 
-        actions = {
-            "create": self.action_create,
-        }
-        if event.action in actions:
-            actions[event.action]()
+        self.open_create_form()
 
     @on(Inspector.ModelSelected)
     async def select_model(self, event: Inspector.ModelSelected) -> None:
@@ -107,21 +98,22 @@ class EzSwitchApp(App[None]):
     def route_inspector_action(self, event: Inspector.ActionRequested) -> None:
         """Route inspector button messages to app-level actions."""
 
-        actions = {
-            "switch": self.action_switch,
-            "edit": self.action_edit,
-            "delete": self.action_delete,
-            "sync-models": self.action_sync_models,
-            "clear-models": self.action_clear_models,
-        }
-        if event.action in actions:
-            actions[event.action]()
+        match event.action:
+            case "switch":
+                self.switch_selected_provider()
+            case "edit":
+                self.open_edit_form()
+            case "delete":
+                self.open_delete_confirm()
+            case "sync-models":
+                self.run_worker(self.sync_selected_provider_models(), exclusive=True)
+            case "clear-models":
+                self.run_worker(self.clear_selected_provider_models(), exclusive=True)
 
     async def reload_apps(self) -> None:
         """Reload app plugins and select the first app if needed."""
 
         self.apps = discover_apps()
-        await self.render_apps()
         if self.selected_app_name not in self.apps:
             self.selected_app_name = next(iter(sorted(self.apps)), None)
         if self.selected_app_name is not None:
@@ -130,9 +122,6 @@ class EzSwitchApp(App[None]):
             self.providers = {}
             self.selected_provider_id = None
             self.active_provider_id = None
-            await self.render_providers()
-            await self.render_models()
-            self.update_details()
             self.set_status("No apps found.")
 
     async def choose_app(self, name: str) -> None:
@@ -145,16 +134,9 @@ class EzSwitchApp(App[None]):
         provider_config = load_provider_config(name)
         self.providers = provider_config.providers
         self.active_provider_id = provider_config.active
-        await self.render_apps()
         await self.refresh_selection_view(
             self.active_provider_id
-            or next(
-                (
-                    provider_id
-                    for provider_id, _ in sorted_provider_items(self.providers)
-                ),
-                None,
-            )
+            or next(iter(self.ordered_provider_ids()), None)
         )
 
     async def choose_provider(self, provider_id: str) -> None:
@@ -177,32 +159,46 @@ class EzSwitchApp(App[None]):
             or model == provider.model
         ):
             return
-        self.providers[provider_id] = provider.model_copy(update={"model": model})
+        self.providers = {
+            **self.providers,
+            provider_id: provider.model_copy(update={"model": model}),
+        }
         self.persist_providers()
         await self.refresh_selection_view(provider_id, focus="models")
 
-    async def render_apps(self) -> None:
-        """Render the app list."""
+    async def watch_apps(self) -> None:
+        await self.sync_apps()
 
-        await self.query_one(AppSidebar).set_apps(
-            self.apps,
-            {name: len(load_providers(name)) for name in self.apps},
-            self.selected_app_name,
-        )
+    async def watch_selected_app_name(self) -> None:
+        await self.sync_apps()
 
-    async def render_providers(self) -> None:
-        """Render providers for the selected app."""
+    async def sync_apps(self) -> None:
+        sidebar = self.query_one(AppSidebar)
+        sidebar.apps = self.apps
+        sidebar.selected_name = self.selected_app_name
+        await sidebar.render_apps()
 
-        await self.query_one(ProviderList).set_providers(
-            self.providers,
-            self.active_provider_id,
-            self.selected_provider_id,
-        )
+    async def watch_providers(self) -> None:
+        await self.sync_selection()
 
-    async def render_models(self) -> None:
-        """Render models for the selected provider."""
+    async def watch_active_provider_id(self) -> None:
+        await self.sync_selection()
 
-        await self.query_one(Inspector).set_provider(self.selected_provider())
+    async def watch_selected_provider_id(self) -> None:
+        await self.sync_selection()
+
+    async def sync_selection(self) -> None:
+        """Push current app state into dependent widgets."""
+
+        provider_list = self.query_one(ProviderList)
+        provider_list.providers = self.providers
+        provider_list.active_provider_id = self.active_provider_id
+        provider_list.selected_provider_id = self.selected_provider_id
+        await provider_list.render_providers()
+
+        inspector = self.query_one(Inspector)
+        inspector.provider = self.selected_provider()
+        await inspector.render_provider()
 
     async def refresh_selection_view(
         self,
@@ -212,26 +208,15 @@ class EzSwitchApp(App[None]):
     ) -> None:
         """Render providers/models, restore selection, and optionally focus a pane."""
 
-        self.selected_provider_id = resolve_provider_selection(
-            self.providers,
-            selected_provider_id,
+        self.selected_provider_id = (
+            selected_provider_id
+            if selected_provider_id in self.providers
+            else next(iter(self.ordered_provider_ids()), None)
         )
-        await self.render_providers()
-        await self.render_models()
         if focus == "providers":
             self.query_one(ProviderList).focus_list()
         if focus == "models":
             self.query_one(Inspector).focus_models()
-
-    def update_model_summary(self) -> None:
-        """Render the model cache summary for the currently selected provider."""
-
-        self.query_one(Inspector).update_model_summary()
-
-    def update_details(self) -> None:
-        """Render selected provider details."""
-
-        self.query_one(Inspector).update_details()
 
     def selected_app(self) -> AppPlugin | None:
         """Return the selected app plugin."""
@@ -246,6 +231,31 @@ class EzSwitchApp(App[None]):
         if self.selected_provider_id is None:
             return None
         return self.providers.get(self.selected_provider_id)
+
+    def ordered_provider_ids(self) -> list[str]:
+        return sorted(self.providers, key=lambda key: self.providers[key].name.lower())
+
+    def selected_provider_pair(self) -> tuple[str, Provider] | None:
+        if self.selected_provider_id is None:
+            return None
+        provider = self.providers.get(self.selected_provider_id)
+        return None if provider is None else (self.selected_provider_id, provider)
+
+    async def replace_selected_provider(
+        self, update: dict[str, object], *, focus: str | None = None
+    ) -> Provider | None:
+        pair = self.selected_provider_pair()
+        if pair is None:
+            self.set_status("Select a provider first.")
+            return None
+        provider_id, provider = pair
+        self.providers = {
+            **self.providers,
+            provider_id: provider.model_copy(update=update),
+        }
+        self.persist_providers()
+        await self.refresh_selection_view(provider_id, focus=focus)
+        return provider
 
     def persist_providers(self) -> None:
         """Write current provider state for the selected app."""
@@ -262,20 +272,19 @@ class EzSwitchApp(App[None]):
         """Switch to the selected provider."""
 
         app = self.selected_app()
-        provider = self.selected_provider()
+        pair = self.selected_provider_pair()
         if app is None:
             self.set_status("Select an app first.")
             return False
-        if provider is None:
+        if pair is None:
             self.set_status("Select a provider first.")
             return False
-        load_switch(app)(provider)
-        if self.selected_app_name is not None and self.selected_provider_id is not None:
-            self.active_provider_id = self.selected_provider_id
+        provider_id, provider = pair
+        app.switch(provider)
+        if self.selected_app_name is not None:
+            self.active_provider_id = provider_id
             self.persist_providers()
-            self.run_worker(
-                self.refresh_selection_view(self.selected_provider_id), exclusive=True
-            )
+            self.run_worker(self.refresh_selection_view(provider_id), exclusive=True)
         self.set_status(f"Switched {app.name} -> {provider.name}")
         return True
 
@@ -285,13 +294,12 @@ class EzSwitchApp(App[None]):
         if provider is None or self.selected_app_name is None:
             return
         provider_id = self.editing_provider_id or str(uuid4())
-        self.providers[provider_id] = provider
+        self.providers = {**self.providers, provider_id: provider}
         self.persist_providers()
         self.selected_provider_id = provider_id
         action = "Updated" if self.editing_provider_id else "Created"
         self.editing_provider_id = None
         self.set_status(f"{action} {self.selected_app_name}:{provider.name}")
-        await self.render_apps()
         await self.refresh_selection_view(provider_id, focus="providers")
 
     async def handle_provider_form(
@@ -304,7 +312,7 @@ class EzSwitchApp(App[None]):
             return
         if result.delete:
             self.editing_provider_id = None
-            self.action_delete()
+            self.open_delete_confirm()
             return
         await self.save_provider(result.provider)
 
@@ -319,49 +327,54 @@ class EzSwitchApp(App[None]):
             return
         provider_id = self.selected_provider_id
         providers_before_delete = dict(self.providers)
-        provider = self.providers.pop(provider_id, None)
+        provider = self.providers.get(provider_id)
+        self.providers = {
+            saved_id: saved_provider
+            for saved_id, saved_provider in self.providers.items()
+            if saved_id != provider_id
+        }
         if self.active_provider_id == provider_id:
             self.active_provider_id = None
         self.persist_providers()
-        next_provider_id = next_provider_after_delete(
+        ordered_ids = sorted(
             providers_before_delete,
-            provider_id,
+            key=lambda key: providers_before_delete[key].name.lower(),
+        )
+        remaining_ids = [saved_id for saved_id in ordered_ids if saved_id != provider_id]
+        next_provider_id = (
+            remaining_ids[min(ordered_ids.index(provider_id), len(remaining_ids) - 1)]
+            if remaining_ids and provider_id in ordered_ids
+            else next(iter(remaining_ids), None)
         )
         provider_name = provider.name if provider is not None else provider_id
         self.set_status(f"Deleted {self.selected_app_name}:{provider_name}")
-        await self.render_apps()
         await self.refresh_selection_view(next_provider_id, focus="providers")
 
     async def sync_selected_provider_models(self) -> None:
         """Sync the selected provider's model list from upstream."""
 
-        provider = self.selected_provider()
-        provider_id = self.selected_provider_id
-        if provider is None or provider_id is None:
+        pair = self.selected_provider_pair()
+        if pair is None:
             self.set_status("Select a provider first.")
             return
+        provider_id, provider = pair
         try:
             models = fetch_provider_models(provider)
         except ValueError as exc:
             self.set_status(str(exc))
             return
-        self.providers[provider_id] = provider.model_copy(update={"model_list": models})
-        self.persist_providers()
+        await self.replace_selected_provider({"model_list": models}, focus="models")
         self.set_status(f"Synced {len(models)} models for {provider.name}")
-        await self.refresh_selection_view(provider_id, focus="models")
 
     async def clear_selected_provider_models(self) -> None:
         """Clear the selected provider's synced model list."""
 
-        provider = self.selected_provider()
-        provider_id = self.selected_provider_id
-        if provider is None or provider_id is None:
-            self.set_status("Select a provider first.")
-            return
-        self.providers[provider_id] = provider.model_copy(update={"model_list": ()})
-        self.persist_providers()
-        self.set_status(f"Cleared models for {provider.name}")
-        await self.refresh_selection_view(provider_id, focus="models")
+        provider = await self.replace_selected_provider(
+            {"model_list": ()},
+            focus="models",
+        )
+        if provider is not None:
+            self.set_status(f"Cleared models for {provider.name}")
 
     def set_status(self, message: str) -> None:
         """Show a toast notification."""
@@ -388,17 +401,24 @@ class EzSwitchApp(App[None]):
     def action_create(self) -> None:
         """Open the create provider form."""
 
+        self.open_create_form()
+
+    def action_edit(self) -> None:
+        """Open the edit provider form."""
+
+        self.open_edit_form()
+
+    def open_create_form(self) -> None:
+        """Open the create provider form."""
+
         app = self.selected_app()
         if app is None:
             self.set_status("Select an app first.")
             return
         self.editing_provider_id = None
-        self.push_screen(
-            ProviderFormScreen(f"Create {app.name} provider"),
-            self.handle_provider_form,
-        )
+        self.open_provider_form(f"Create {app.name} provider")
 
-    def action_edit(self) -> None:
+    def open_edit_form(self) -> None:
         """Open the edit provider form."""
 
         app = self.selected_app()
@@ -407,12 +427,12 @@ class EzSwitchApp(App[None]):
             self.set_status("Select a provider first.")
             return
         self.editing_provider_id = self.selected_provider_id
-        self.push_screen(
-            ProviderFormScreen(f"Edit {app.name}:{provider.name}", provider),
-            self.handle_provider_form,
-        )
+        self.open_provider_form(f"Edit {app.name}:{provider.name}", provider)
 
-    def action_delete(self) -> None:
+    def open_provider_form(self, title: str, provider: Provider | None = None) -> None:
+        self.push_screen(ProviderFormScreen(title, provider), self.handle_provider_form)
+
+    def open_delete_confirm(self) -> None:
         """Open delete confirmation."""
 
         app = self.selected_app()
@@ -423,16 +443,6 @@ class EzSwitchApp(App[None]):
         self.push_screen(
             DeleteConfirmScreen(app.name, provider), self.delete_selected_provider
         )
-
-    def action_sync_models(self) -> None:
-        """Sync the selected provider's models from upstream."""
-
-        self.run_worker(self.sync_selected_provider_models(), exclusive=True)
-
-    def action_clear_models(self) -> None:
-        """Clear the selected provider's synced model list."""
-
-        self.run_worker(self.clear_selected_provider_models(), exclusive=True)
 
 
 def main() -> int:

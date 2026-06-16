@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
+from typing import Annotated, Any
 from uuid import UUID
-from typing import Annotated, Any, Optional
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
-    field_validator,
     model_validator,
 )
 
@@ -21,7 +22,42 @@ import ezswitch.core.config as config
 RequiredText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 StrippedText = Annotated[str, StringConstraints(strip_whitespace=True)]
 ModelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-ProviderId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+def none_if_blank(value: object) -> object:
+    return None if isinstance(value, str) and not value.strip() else value
+
+
+def compact_models(value: object) -> object:
+    if value is None:
+        return ()
+    if not isinstance(value, Iterable) or isinstance(value, str):
+        return value
+    return tuple(
+        dict.fromkeys(
+            item.strip()
+            for item in value
+            if isinstance(item, str) and item.strip()
+        )
+    )
+
+
+def valid_uuid(value: str) -> str:
+    try:
+        UUID(value)
+    except ValueError as exc:
+        raise ValueError(f"invalid provider id: {value}") from exc
+    return value
+
+
+OptionalText = Annotated[StrippedText | None, BeforeValidator(none_if_blank)]
+ModelList = Annotated[tuple[ModelName, ...], BeforeValidator(compact_models)]
+ProviderId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1),
+    AfterValidator(valid_uuid),
+]
+OptionalProviderId = Annotated[ProviderId | None, BeforeValidator(none_if_blank)]
 
 
 class Provider(BaseModel):
@@ -30,45 +66,15 @@ class Provider(BaseModel):
     model_config = ConfigDict(extra="allow", frozen=True)
 
     name: RequiredText
-    model: Optional[StrippedText] = None
-    model_list: tuple[ModelName, ...] = Field(default_factory=tuple)
+    model: OptionalText = None
+    model_list: ModelList = Field(default_factory=tuple)
     base_url: RequiredText
-    models_url: Optional[StrippedText] = None
-    api_key_header: Optional[StrippedText] = None
+    models_url: OptionalText = None
+    api_key_header: OptionalText = None
     api_key: RequiredText
-    note: Optional[StrippedText] = None
-
-    @field_validator("model_list", mode="before")
-    @classmethod
-    def normalize_model_list(cls, value: object) -> tuple[str, ...]:
-        """Normalize model lists by stripping blanks and deduplicating in order."""
-
-        if value is None:
-            return ()
-        if not isinstance(value, Iterable) or isinstance(value, str):
-            return value  # type: ignore[return-value]
-        models: list[str] = []
-        seen: set[str] = set()
-        for item in value:
-            if not isinstance(item, str):
-                continue
-            model = item.strip()
-            if not model or model in seen:
-                continue
-            seen.add(model)
-            models.append(model)
-        return tuple(models)
-
-    @field_validator("model", "models_url", "api_key_header", "note", mode="after")
-    @classmethod
-    def blank_optional_text(cls, value: Optional[str]) -> Optional[str]:
-        """Normalize blank optional strings to ``None``."""
-
-        return value or None
+    note: OptionalText = None
 
     def get(self, key: str, default: Any = None) -> Any:
-        """Return a provider field by name."""
-
         return self.model_dump(exclude_none=False).get(key, default)
 
 
@@ -76,25 +82,13 @@ class ProviderConfig(BaseModel):
     """Provider config loaded from ``{app}.providers.json``."""
 
     name: RequiredText
-    active: Optional[ProviderId] = None
+    active: OptionalProviderId = None
     providers: dict[ProviderId, Provider] = Field(default_factory=dict)
-
-    @field_validator("active", mode="after")
-    @classmethod
-    def blank_active(cls, value: Optional[str]) -> Optional[str]:
-        """Normalize blank active values to ``None``."""
-
-        return value or None
 
     @model_validator(mode="after")
     def validate_provider_ids(self) -> "ProviderConfig":
         """Ensure provider ids and the active pointer are valid."""
 
-        for provider_id in self.providers:
-            try:
-                UUID(provider_id)
-            except ValueError as exc:
-                raise ValueError(f"invalid provider id: {provider_id}") from exc
         if self.active is not None and self.active not in self.providers:
             raise ValueError(f"active provider not found: {self.active}")
         return self

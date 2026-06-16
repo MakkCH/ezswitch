@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from abc import ABC, abstractmethod
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Any
@@ -12,7 +11,7 @@ import tomlkit
 from ruamel.yaml import YAML
 
 
-class Editor(ABC):
+class Editor:
     """Base class for selector-based config file editors."""
 
     def __init__(self, path: str | Path) -> None:
@@ -20,13 +19,15 @@ class Editor(ABC):
 
         self.path = Path(path).expanduser()
 
-    @abstractmethod
     def read(self) -> MutableMapping[str, Any]:
         """Read the document, returning an empty mapping if missing."""
 
-    @abstractmethod
+        raise NotImplementedError
+
     def write(self, data: MutableMapping[str, Any]) -> None:
         """Write a document to the filesystem."""
+
+        raise NotImplementedError
 
     def make_mapping(self) -> MutableMapping[str, Any]:
         """Create a nested mapping for missing selector parents."""
@@ -146,21 +147,3 @@ class TomlEditor(Editor):
         """Write a TOML document while preserving existing formatting."""
 
         self.path.write_text(tomlkit.dumps(data), encoding="utf-8")
-
-
-def json_editor(path: str | Path) -> JsonEditor:
-    """Return a JSON editor for ``path``."""
-
-    return JsonEditor(path)
-
-
-def yaml_editor(path: str | Path) -> YamlEditor:
-    """Return a YAML editor for ``path``."""
-
-    return YamlEditor(path)
-
-
-def toml_editor(path: str | Path) -> TomlEditor:
-    """Return a TOML editor for ``path``."""
-
-    return TomlEditor(path)

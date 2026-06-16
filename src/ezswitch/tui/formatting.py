@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from ezswitch.core.plugins import AppPlugin
 from ezswitch.core.provider import Provider
 
 
@@ -28,19 +27,6 @@ def provider_row(provider: Provider, *, active: bool = False) -> str:
     title = " ".join(segments)
     if provider.note:
         return f"{title}\n[dim $text-muted]{escape_markup(provider.note[:68])}[/]"
-    return title
-
-
-def app_row(app: AppPlugin, provider_count: int) -> str:
-    """Return styled app list text."""
-
-    count_label = "provider" if provider_count == 1 else "providers"
-    title = (
-        f"[bold $accent]{escape_markup(app.name)}[/]\n"
-        f"[$text-secondary]{provider_count} {count_label}[/]"
-    )
-    if app.description:
-        return f"{title}\n[dim $text-muted]{escape_markup(app.description)}[/]"
     return title
 
 
