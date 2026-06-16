@@ -1,0 +1,24 @@
+[project]
+name = "ezswitch"
+version = "0.1.0"
+description = "Lightweight edit-based provider switcher"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0.0",
+    "ruamel.yaml>=0.18.0",
+    "textual>=8.2.7",
+    "tomlkit>=0.13.2",
+]
+
+[project.scripts]
+ezswitch = "ezswitch.tui.app:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.8,<0.9.0"]
+build-backend = "uv_build"
