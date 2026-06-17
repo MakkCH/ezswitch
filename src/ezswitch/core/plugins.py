@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import sys
 from importlib import resources
 from pathlib import Path
@@ -18,6 +19,8 @@ class AppPlugin:
 
     display_name: ClassVar[str] = ""
     description: ClassVar[str] = ""
+    requires_cli: ClassVar[tuple[str, ...]] = ()
+    requires_path: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self, name: str, path: Path) -> None:
         self.name, self.path = name, path
@@ -26,6 +29,14 @@ class AppPlugin:
         """Apply a provider to the target app."""
 
         raise NotImplementedError
+
+    @property
+    def is_install(self) -> bool:
+        """Return whether the target app appears to be installed locally."""
+
+        return all(shutil.which(command) for command in self.requires_cli) and all(
+            Path(path).expanduser().exists() for path in self.requires_path
+        )
 
 
 def load_module(path: Path, module_name: str) -> ModuleType:
@@ -44,6 +55,7 @@ def load_module(path: Path, module_name: str) -> ModuleType:
 def discover_apps() -> dict[str, AppPlugin]:
     """Discover app plugins by name, with user apps overwriting builtin apps."""
 
+    config.initialize()
     apps: dict[str, AppPlugin] = {}
     for directory in (
         Path(str(resources.files("ezswitch.apps"))),

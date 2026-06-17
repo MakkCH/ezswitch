@@ -137,6 +137,7 @@ class EzSwitchApp(App[None]):
 
         inspector = self.query_one(Inspector)
         inspector.provider = self.session.selected_provider()
+        inspector.app_installed = self.session.selected_app_installed()
         await inspector.render_provider()
 
         if focus == "providers":

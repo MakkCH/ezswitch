@@ -16,6 +16,8 @@ class Claude(AppPlugin):
 
     display_name = "Claude Code"
     description = "Claude Code settings.json configuration"
+    requires_cli = ("claude",)
+    requires_path = ("~/.claude",)
 
     def switch(self, provider: Provider) -> None:
         settings = JsonEditor(SETTINGS_PATH)

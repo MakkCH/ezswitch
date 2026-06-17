@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from uuid import uuid4
 
 from ezswitch.core.models import fetch_provider_models
+import ezswitch.core.config as config
 from ezswitch.core.plugins import AppPlugin, discover_apps
 from ezswitch.core.provider import (
     Provider,
@@ -40,6 +41,7 @@ class ProviderSession:
         """Reload app plugins and select the first app if needed."""
 
         self.apps = discover_apps()
+        config.initialize(self.apps)
         if self.selected_app_name not in self.apps:
             self.selected_app_name = next(iter(sorted(self.apps)), None)
         if self.selected_app_name is None:
@@ -98,6 +100,12 @@ class ProviderSession:
             return None
         return self.providers.get(self.selected_provider_id)
 
+    def selected_app_installed(self) -> bool:
+        """Return whether the selected app integration can be switched."""
+
+        app = self.selected_app()
+        return app is not None and app.is_install
+
     def ordered_provider_ids(self) -> list[str]:
         """Return provider ids sorted by display name."""
 
@@ -122,6 +130,10 @@ class ProviderSession:
         provider_id = self.selected_provider_id
         if app is None:
             return SessionChange("Select an app first.")
+        if not app.is_install:
+            return SessionChange(
+                f"Install {app.display_name or app.name} before switching."
+            )
         if provider is None or provider_id is None:
             return SessionChange("Select a provider first.")
         app.switch(provider)

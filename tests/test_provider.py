@@ -39,6 +39,38 @@ def test_provider_model_is_optional() -> None:
     assert provider.get("region") == "global"
 
 
+def test_initialize_creates_config_home_and_provider_files(
+    monkeypatch, tmp_path
+) -> None:
+    """Config initialization creates directories and empty app provider files."""
+
+    config_home = tmp_path / "config"
+    monkeypatch.setattr(config, "config_home", config_home)
+    monkeypatch.setattr(config, "user_apps_dir", config_home / "apps")
+
+    config.initialize(("codex", "claude"))
+
+    assert config_home.is_dir()
+    assert (config_home / "apps").is_dir()
+    assert json.loads((config_home / "codex.providers.json").read_text()) == {
+        "name": "codex",
+        "active": None,
+        "providers": {},
+    }
+    assert json.loads((config_home / "claude.providers.json").read_text()) == {
+        "name": "claude",
+        "active": None,
+        "providers": {},
+    }
+
+    (config_home / "codex.providers.json").write_text("kept\n", encoding="utf-8")
+    config.initialize(("codex",))
+
+    assert (config_home / "codex.providers.json").read_text(
+        encoding="utf-8"
+    ) == "kept\n"
+
+
 def test_provider_normalizes_model_list() -> None:
     """Provider model lists are stripped, deduplicated, and blank-safe."""
 

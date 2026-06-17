@@ -342,6 +342,59 @@ def test_textual_apps_render_as_tabs(monkeypatch, tmp_path) -> None:
     asyncio.run(run_app())
 
 
+def test_textual_switch_button_disabled_for_missing_app(monkeypatch, tmp_path) -> None:
+    """Switching is blocked when a plugin declares unmet install requirements."""
+
+    config_home = tmp_path / "config"
+    user_apps = config_home / "apps"
+    user_apps.mkdir(parents=True)
+    (user_apps / "demo.py").write_text(
+        "from ezswitch.core.plugins import AppPlugin\n\n"
+        "class Demo(AppPlugin):\n"
+        "    display_name = 'Demo'\n"
+        "    requires_cli = ('missing-ezswitch-test-cli',)\n\n"
+        "    def switch(self, provider):\n"
+        "        raise AssertionError('switch should be blocked')\n",
+        encoding="utf-8",
+    )
+    (config_home / "demo.providers.json").write_text(
+        json.dumps(
+            {
+                "name": "demo",
+                "active": None,
+                "providers": {
+                    FAST_ID: {
+                        "name": "fast",
+                        "base_url": "https://example.com",
+                        "api_key": "key",
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config, "config_home", config_home)
+    monkeypatch.setattr(config, "user_apps_dir", user_apps)
+
+    async def run_app() -> None:
+        app = EzSwitchApp()
+        statuses = []
+        app.set_status = statuses.append
+        async with app.run_test(notifications=True) as pilot:
+            await app.choose_app("demo")
+            await pilot.pause()
+
+            assert app.query_one("#switch").disabled is True
+
+            await app.apply_session_change(app.session.switch_provider())
+            await pilot.pause()
+
+            assert app.session.active_provider_id is None
+            assert statuses[-1] == "Install Demo before switching."
+
+    asyncio.run(run_app())
+
+
 def test_textual_sync_and_clear_provider_models(monkeypatch, tmp_path) -> None:
     """Sync and clear update the selected provider's model list and model pane."""
 

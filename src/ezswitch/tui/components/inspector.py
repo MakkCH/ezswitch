@@ -18,6 +18,7 @@ class Inspector(Widget):
     """Render provider details, actions, and model cache controls."""
 
     provider: reactive[Provider | None] = reactive(None)
+    app_installed: reactive[bool] = reactive(True)
 
     class ActionRequested(Message):
         """Message posted when an inspector action button is pressed."""
@@ -51,6 +52,7 @@ class Inspector(Widget):
     async def render_provider(self) -> None:
         self.update_provider_summary()
         self.update_details()
+        self.update_actions()
         self.update_model_summary()
         await self.render_models()
 
@@ -94,6 +96,11 @@ class Inspector(Widget):
         summary.update(
             f"[bold $primary]{provider.name}[/]  "
             f"[bold $text-secondary]Base[/] [bold $foreground]{provider.base_url}[/]"
+        )
+
+    def update_actions(self) -> None:
+        self.query_one("#switch", Button).disabled = (
+            self.provider is None or not self.app_installed
         )
 
     def focus_models(self) -> None:

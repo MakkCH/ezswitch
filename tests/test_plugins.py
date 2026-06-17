@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import ezswitch.core.config as config
-from ezswitch.core.plugins import discover_apps, load_module
+from ezswitch.core.plugins import AppPlugin, discover_apps, load_module
 
 
 def test_user_plugin_overrides_builtin(monkeypatch, tmp_path) -> None:
@@ -52,3 +54,27 @@ def test_plugin_loader_does_not_inject_editor_globals(tmp_path) -> None:
         "toml_editor": False,
         "yaml_editor": False,
     }
+
+
+def test_plugin_install_status_checks_required_cli_and_paths(
+    monkeypatch, tmp_path
+) -> None:
+    """Plugins can declare local install requirements for switch availability."""
+
+    required_path = tmp_path / "installed"
+    required_path.mkdir()
+
+    class DemoPlugin(AppPlugin):
+        requires_cli = ("demo-cli",)
+        requires_path = (str(required_path),)
+
+        def switch(self, provider):
+            pass
+
+    monkeypatch.setattr("ezswitch.core.plugins.shutil.which", lambda command: command)
+
+    assert DemoPlugin("demo", Path("demo.py")).is_install is True
+
+    required_path.rmdir()
+
+    assert DemoPlugin("demo", Path("demo.py")).is_install is False
