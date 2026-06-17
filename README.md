@@ -1,8 +1,25 @@
 # ezswitch
 
-Lightweight, edit-based provider switching for local developer tools, with a
-Textual terminal interface for listing, switching, syncing models, and picking
-a provider model directly.
+Terminal UI for switching local AI tool providers without hand-editing config
+files every time you move between DeepSeek, OpenRouter, a team gateway, or a
+local endpoint.
+
+![ezswitch TUI screenshot](docs/ezswitch.png)
+
+## What It Does
+
+`ezswitch` keeps provider profiles under `~/.config/ezswitch/`, lets you edit
+them in a Textual interface, and asks each app plugin to write the selected
+provider into the target tool's native config.
+
+Built-in app plugins:
+
+- `codex` updates `~/.codex/config.toml` and `~/.codex/auth.json`.
+- `claude` updates `~/.claude/settings.json`.
+
+The UI disables `Switch` when the selected app does not appear to be installed.
+Plugins declare this with `requires_cli` and `requires_path`, so custom plugins
+can adapt the same check for local tools, wrappers, or gateway CLIs.
 
 ## Install
 
@@ -10,21 +27,36 @@ a provider model directly.
 uv tool install .
 ```
 
-This installs the `ezswitch` launcher into uv's tool bin directory, typically
+This installs the `ezswitch` launcher into uv's tool bin directory, usually
 `~/.local/bin`. Make sure that directory is on your `PATH`.
 
-## Usage
+For development:
+
+```sh
+uv run ezswitch
+uv run pytest
+```
+
+## First Run
 
 ```sh
 ezswitch
 ```
 
-The launcher opens the Textual interface directly. There is no command parsing
-or legacy CLI mode.
+On startup, ezswitch creates:
 
-Configuration lives in `~/.config/ezswitch/`.
+```text
+~/.config/ezswitch/
+~/.config/ezswitch/apps/
+~/.config/ezswitch/codex.providers.json
+~/.config/ezswitch/claude.providers.json
+```
 
-Provider files are JSON objects named `{app}.providers.json`:
+Existing provider files are never overwritten during initialization.
+
+## Provider Files
+
+Provider files are JSON objects named `{app}.providers.json`.
 
 ```json
 {
@@ -33,30 +65,57 @@ Provider files are JSON objects named `{app}.providers.json`:
   "providers": {
     "8b3f6d7e-4c17-4f7c-8f7a-9bb2d83c9a3d": {
       "name": "openrouter",
-      "base_url": "https://openrouter.ai/api/v1",
+      "base_url": "https://openrouter.ai/api/",
       "api_key": "...",
-      "model": "openai/gpt-4.1",
+      "model": "anthropic/claude-sonnet-4.5",
       "model_list": [
-        "openai/gpt-4.1",
-        "openai/o3"
+        "anthropic/claude-sonnet-4.5",
+        "openai/gpt-5"
       ],
-      "note": "optional human-readable note"
+      "note": "shared fallback provider"
     }
   }
 }
 ```
 
-The UI has three panes:
+`Sync` tries the OpenAI-compatible models endpoint and stores `data[*].id` into
+`model_list`. For base URLs like `https://openrouter.ai/api/`, it tries:
 
-- `Apps` on the left
-- `Providers` in the middle
-- `Models` on the right for the currently selected provider
+```text
+https://openrouter.ai/v1/models
+https://openrouter.ai/api/v1/models
+```
 
-`Sync` fetches `{base_url}/models` and stores the discovered model ids in
-`model_list`. Selecting a model in the right pane writes it back into that
-provider's `model` field. `Clear` empties the cached `model_list`. `Switch`
-applies the currently selected provider as-is.
+Selecting a model writes it back to the provider's `model` field. `Clear`
+empties the cached model list.
 
-App plugins live in the package builtin app directory or in `~/.config/ezswitch/apps/`.
-Each plugin defines an `AppPlugin` subclass with `display_name`, `description`, and a `switch(provider)` method.
-User apps overwrite builtin apps with the same filename.
+## Custom App Plugins
+
+User plugins live in `~/.config/ezswitch/apps/{name}.py` and override built-ins
+with the same filename.
+
+```python
+from ezswitch.core.plugins import AppPlugin
+from ezswitch.core.editors import JsonEditor
+
+
+class MyTool(AppPlugin):
+    display_name = "My Tool"
+    description = "Patch My Tool provider settings"
+    requires_cli = ("my-tool",)
+    requires_path = ("~/.my-tool",)
+
+    def switch(self, provider):
+        config = JsonEditor("~/.my-tool/settings.json")
+        config.update("base_url", provider.base_url)
+        config.update("api_key", provider.api_key)
+        config.update("model", provider.model)
+```
+
+If `requires_cli` or `requires_path` is not satisfied, the app remains visible
+but switching is disabled with a toast message.
+
+## Screenshot
+
+The README image lives at `docs/ezswitch.png`. Regenerate it from a clean
+temporary config whenever the TUI layout changes.
