@@ -16,7 +16,7 @@ from ezswitch.tui.screens import (
     ProviderFormScreen,
 )
 from textual.widget import Widget
-from textual.widgets import Input, ListView, Static, Tab, Tabs, TextArea
+from textual.widgets import Header, Input, ListView, Static, Tab, Tabs, TextArea
 
 FAST_ID = "11111111-1111-4111-8111-111111111111"
 SLOW_ID = "22222222-2222-4222-8222-222222222222"
@@ -58,7 +58,7 @@ def test_textual_app_switches_selected_provider(monkeypatch, tmp_path) -> None:
     output = tmp_path / "called.txt"
     user_apps.mkdir(parents=True)
     (user_apps / "demo.py").write_text(
-        f"from pathlib import Path\n"
+        "from pathlib import Path\n"
         + app_plugin_source(
             body=(
                 f"Path({str(output)!r}).write_text("
@@ -94,7 +94,8 @@ def test_textual_app_switches_selected_provider(monkeypatch, tmp_path) -> None:
             await app.choose_provider(FAST_ID)
             await app.choose_model("o3")
             await pilot.pause()
-            return app.switch_selected_provider()
+            await app.apply_session_change(app.session.switch_provider())
+            return app.session.active_provider_id == FAST_ID
 
     assert asyncio.run(run_app()) is True
     data = json.loads((config_home / "demo.providers.json").read_text())
@@ -117,18 +118,24 @@ def test_textual_app_create_edit_delete_provider(monkeypatch, tmp_path) -> None:
         app = EzSwitchApp()
         async with app.run_test() as pilot:
             await app.choose_app("demo")
-            await app.save_provider(
-                Provider(name="fast", base_url="https://fast.example", api_key="key")
+            await app.apply_session_change(
+                app.session.save_provider(
+                    Provider(
+                        name="fast", base_url="https://fast.example", api_key="key"
+                    )
+                )
             )
-            provider_id = app.selected_provider_id
+            provider_id = app.session.selected_provider_id
             await pilot.pause()
-            app.editing_provider_id = provider_id
-            await app.save_provider(
-                Provider(
-                    name="fast",
-                    base_url="https://new.example",
-                    api_key="key",
-                    note="updated",
+            app.session.editing_provider_id = provider_id
+            await app.apply_session_change(
+                app.session.save_provider(
+                    Provider(
+                        name="fast",
+                        base_url="https://new.example",
+                        api_key="key",
+                        note="updated",
+                    )
                 )
             )
             await pilot.pause()
@@ -192,11 +199,11 @@ def test_textual_delete_confirm_returns_to_provider_list(monkeypatch, tmp_path) 
 
             assert len(app.screen_stack) == 1
             assert app.focused is providers_list
-            assert app.selected_provider_id == SLOW_ID
+            assert app.session.selected_provider_id == SLOW_ID
             assert providers_list.highlighted_child is not None
             assert providers_list.highlighted_child.name == SLOW_ID
             assert "zeta" in str(details.visual)
-            assert app.active_provider_id is None
+            assert app.session.active_provider_id is None
 
     asyncio.run(run_app())
 
@@ -215,8 +222,12 @@ def test_textual_delete_last_provider_shows_empty_state(monkeypatch, tmp_path) -
         app = EzSwitchApp()
         async with app.run_test() as pilot:
             await app.choose_app("demo")
-            await app.save_provider(
-                Provider(name="solo", base_url="https://solo.example", api_key="key")
+            await app.apply_session_change(
+                app.session.save_provider(
+                    Provider(
+                        name="solo", base_url="https://solo.example", api_key="key"
+                    )
+                )
             )
             await pilot.pause()
 
@@ -232,7 +243,7 @@ def test_textual_delete_last_provider_shows_empty_state(monkeypatch, tmp_path) -
 
             assert len(app.screen_stack) == 1
             assert app.focused is providers_list
-            assert app.selected_provider_id is None
+            assert app.session.selected_provider_id is None
             assert providers_list.highlighted_child is None
             assert (
                 str(details.visual)
@@ -256,17 +267,21 @@ def test_textual_edit_delete_opens_confirmation(monkeypatch, tmp_path) -> None:
         app = EzSwitchApp()
         async with app.run_test() as pilot:
             await app.choose_app("demo")
-            await app.save_provider(
-                Provider(name="solo", base_url="https://solo.example", api_key="key")
+            await app.apply_session_change(
+                app.session.save_provider(
+                    Provider(
+                        name="solo", base_url="https://solo.example", api_key="key"
+                    )
+                )
             )
             await pilot.pause()
 
-            app.editing_provider_id = app.selected_provider_id
+            app.session.editing_provider_id = app.session.selected_provider_id
             await app.handle_provider_form(ProviderFormResult(delete=True))
             await pilot.pause()
 
             assert isinstance(app.screen, DeleteConfirmScreen)
-            assert app.editing_provider_id is None
+            assert app.session.editing_provider_id is None
 
     asyncio.run(run_app())
 
@@ -277,16 +292,12 @@ def test_textual_main_controls_show_delete_and_hide_refresh() -> None:
     async def run_app() -> None:
         app = EzSwitchApp()
         async with app.run_test():
+            assert list(app.query(Header)) == []
             assert list(app.query("#refresh")) == []
             assert list(app.query("#delete")) != []
             assert list(app.query("#create-provider")) != []
             assert list(app.query("#create")) == []
-            assert {binding[0] for binding in app.BINDINGS} == {
-                "q",
-                "s",
-                "c",
-                "e",
-            }
+            assert {binding[0] for binding in app.BINDINGS} == {"q"}
 
     asyncio.run(run_app())
 
@@ -326,7 +337,7 @@ def test_textual_apps_render_as_tabs(monkeypatch, tmp_path) -> None:
 
             tabs.active = "beta"
             await pilot.pause()
-            assert app.selected_app_name == "beta"
+            assert app.session.selected_app_name == "beta"
 
     asyncio.run(run_app())
 
@@ -343,17 +354,21 @@ def test_textual_sync_and_clear_provider_models(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         tui_app,
         "fetch_provider_models",
-        lambda provider: ("gpt-4.1", "o3", "gpt-4.1-mini"),
+        lambda _provider: ("gpt-4.1", "o3", "gpt-4.1-mini"),
     )
 
     async def run_app() -> None:
         app = EzSwitchApp()
         async with app.run_test() as pilot:
             await app.choose_app("demo")
-            await app.save_provider(
-                Provider(name="fast", base_url="https://fast.example", api_key="key")
+            await app.apply_session_change(
+                app.session.save_provider(
+                    Provider(
+                        name="fast", base_url="https://fast.example", api_key="key"
+                    )
+                )
             )
-            await app.sync_selected_provider_models()
+            await app.sync_models()
             await pilot.pause()
 
             models_list = app.query_one("#models-list", ListView)
@@ -364,16 +379,16 @@ def test_textual_sync_and_clear_provider_models(monkeypatch, tmp_path) -> None:
 
             await app.choose_model("o3")
             await pilot.pause()
-            assert app.selected_provider() is not None
-            assert app.selected_provider().model == "o3"
+            assert app.session.selected_provider() is not None
+            assert app.session.selected_provider().model == "o3"
             assert models_list.highlighted_child is not None
             assert models_list.highlighted_child.name == "o3"
 
-            await app.clear_selected_provider_models()
+            await app.clear_models()
             await pilot.pause()
 
-            assert app.selected_provider() is not None
-            assert app.selected_provider().model == "o3"
+            assert app.session.selected_provider() is not None
+            assert app.session.selected_provider().model == "o3"
             assert models_list.highlighted_child is None
 
     asyncio.run(run_app())
@@ -383,6 +398,7 @@ def test_textual_sync_and_clear_provider_models(monkeypatch, tmp_path) -> None:
     assert provider_data["name"] == "fast"
     assert provider_data["model_list"] == []
     assert provider_data["model"] == "o3"
+
 
 def test_textual_model_pane_tracks_provider_model(monkeypatch, tmp_path) -> None:
     """The model pane restores the provider model when it exists in model_list."""

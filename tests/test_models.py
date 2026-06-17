@@ -6,143 +6,112 @@ import json
 
 import pytest
 
-from ezswitch.core.models import (
-    fetch_provider_models,
-    model_list_url,
-    model_request_headers,
-    normalize_model_payload,
-)
+from ezswitch.core.models import build_model_requests, fetch_provider_models
 from ezswitch.core.provider import Provider
 
 
-def test_normalize_model_payload_extracts_openai_style_ids() -> None:
-    """OpenAI-style payloads are reduced to an ordered model id list."""
+class FakeResponse:
+    def __init__(self, payload: object) -> None:
+        self.payload = payload
 
-    payload = {
-        "object": "list",
-        "data": [
-            {"id": "gpt-4.1"},
-            {"id": "o3"},
-            {"id": "gpt-4.1"},
-            {"name": "fallback-name"},
-        ],
-    }
+    def __enter__(self) -> FakeResponse:
+        return self
 
-    assert normalize_model_payload(payload) == ("gpt-4.1", "o3", "fallback-name")
+    def __exit__(self, exc_type, exc, tb) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return json.dumps(self.payload).encode("utf-8")
 
 
-def test_normalize_model_payload_accepts_simple_string_lists() -> None:
-    """String-only payloads are stripped and deduplicated."""
-
-    assert normalize_model_payload([" gpt-4.1 ", "", "o3", "gpt-4.1"]) == (
-        "gpt-4.1",
-        "o3",
-    )
-
-
-def test_normalize_model_payload_rejects_non_list_shapes() -> None:
-    """Unexpected payload roots fail clearly."""
-
-    with pytest.raises(ValueError, match="model payload must contain a list"):
-        normalize_model_payload({"data": {"id": "gpt-4.1"}})
-
-
-def test_fetch_provider_models_sets_user_agent(monkeypatch) -> None:
-    """Model sync sends an explicit user agent for providers that block urllib defaults."""
+def test_build_model_requests_uses_root_and_base_path_fallback() -> None:
+    """OpenRouter-style base URLs try both likely model endpoints."""
 
     provider = Provider(
-        name="demo",
-        base_url="https://example.com/v1",
+        name="openrouter",
+        base_url="https://openrouter.ai/api/",
         api_key="secret",
     )
 
-    class FakeResponse:
-        def __enter__(self) -> "FakeResponse":
-            return self
+    requests = build_model_requests(provider)
 
-        def __exit__(self, exc_type, exc, tb) -> None:
-            return None
+    assert [request.full_url for request in requests] == [
+        "https://openrouter.ai/v1/models",
+        "https://openrouter.ai/api/v1/models",
+    ]
+    assert requests[0].get_header("Authorization") == "Bearer secret"
 
-        def read(self) -> bytes:
-            return json.dumps({"data": [{"id": "gpt-4.1"}]}).encode("utf-8")
+
+def test_fetch_provider_models_reads_data_ids(monkeypatch) -> None:
+    """Model sync reads data -> id payloads and de-duplicates ids."""
+
+    provider = Provider(
+        name="deepseek",
+        base_url="https://api.deepseek.com/anthropic",
+        api_key="secret",
+    )
+    requested_urls = []
 
     def fake_urlopen(request, timeout):
-        assert request.full_url == "https://example.com/v1/models"
-        assert request.get_header("Authorization") == "Bearer secret"
-        assert request.get_header("Accept") == "application/json"
-        assert request.get_header("User-agent") == "ezswitch/0.1"
+        requested_urls.append(request.full_url)
         assert timeout == 10
-        return FakeResponse()
+        return FakeResponse(
+            {
+                "object": "list",
+                "data": [
+                    {"id": "deepseek-v4-pro"},
+                    {"id": "deepseek-v4-flash"},
+                    {"id": "deepseek-v4-flash"},
+                ],
+            }
+        )
 
     monkeypatch.setattr("ezswitch.core.models.urlopen", fake_urlopen)
 
-    assert fetch_provider_models(provider) == ("gpt-4.1",)
+    assert fetch_provider_models(provider) == ("deepseek-v4-flash", "deepseek-v4-pro")
+    assert requested_urls == ["https://api.deepseek.com/v1/models"]
 
 
-def test_model_list_url_accepts_explicit_models_endpoint() -> None:
-    """Providers can store the exact upstream models URL instead of path guessing."""
+def test_fetch_provider_models_tries_second_request(monkeypatch) -> None:
+    """Model sync falls back to the base-path URL when the root URL fails."""
 
     provider = Provider(
-        name="deepseek",
-        base_url="https://api.deepseek.com",
-        models_url="https://api.deepseek.com/v1/models",
+        name="openrouter",
+        base_url="https://openrouter.ai/api/",
+        api_key="secret",
+    )
+    requested_urls = []
+
+    def fake_urlopen(request, **kwargs):
+        requested_urls.append(request.full_url)
+        if request.full_url == "https://openrouter.ai/v1/models":
+            raise TimeoutError
+        assert kwargs["timeout"] == 10
+        return FakeResponse({"data": [{"id": "openai/gpt-4.1"}]})
+
+    monkeypatch.setattr("ezswitch.core.models.urlopen", fake_urlopen)
+
+    assert fetch_provider_models(provider) == ("openai/gpt-4.1",)
+    assert requested_urls == [
+        "https://openrouter.ai/v1/models",
+        "https://openrouter.ai/api/v1/models",
+    ]
+
+
+def test_fetch_provider_models_uses_simple_failure_message(monkeypatch) -> None:
+    """Model sync reports one simple failure after all attempts fail."""
+
+    provider = Provider(
+        name="openrouter",
+        base_url="https://openrouter.ai/api/",
         api_key="secret",
     )
 
-    assert model_list_url(provider) == "https://api.deepseek.com/v1/models"
+    def fake_urlopen(_request, **kwargs):
+        assert kwargs["timeout"] == 10
+        raise TimeoutError
 
+    monkeypatch.setattr("ezswitch.core.models.urlopen", fake_urlopen)
 
-def test_model_list_url_does_not_double_append_models() -> None:
-    """A base URL that already points at /models is used directly."""
-
-    provider = Provider(
-        name="demo",
-        base_url="https://example.com/v1/models",
-        api_key="secret",
-    )
-
-    assert model_list_url(provider) == "https://example.com/v1/models"
-
-
-def test_model_list_url_uses_root_v1_models_for_non_versioned_paths() -> None:
-    """Non-versioned API base URLs normalize to the canonical /v1/models endpoint."""
-
-    provider = Provider(
-        name="deepseek",
-        base_url="https://api.deepseek.com/anthropic",
-        api_key="secret",
-    )
-
-    assert model_list_url(provider) == "https://api.deepseek.com/v1/models"
-
-
-def test_model_request_headers_use_bearer_for_models() -> None:
-    """Model discovery uses the OpenAI-compatible Bearer auth shape."""
-
-    provider = Provider(
-        name="deepseek",
-        base_url="https://api.deepseek.com/anthropic",
-        api_key="secret",
-    )
-
-    headers = model_request_headers(provider, "https://api.deepseek.com/v1/models")
-
-    assert headers["Authorization"] == "Bearer secret"
-    assert headers["Accept"] == "application/json"
-    assert headers["User-Agent"] == "ezswitch/0.1"
-
-
-def test_model_request_headers_ignore_custom_header_overrides() -> None:
-    """Model sync keeps auth predictable even when app switching uses other headers."""
-
-    provider = Provider(
-        name="custom",
-        base_url="https://example.com/v1",
-        api_key_header="x-api-key",
-        api_key="secret",
-    )
-
-    headers = model_request_headers(provider, "https://example.com/v1/models")
-
-    assert headers["Authorization"] == "Bearer secret"
-    assert "x-api-key" not in headers
+    with pytest.raises(ValueError, match="^Failed to sync models$"):
+        fetch_provider_models(provider)

@@ -30,8 +30,6 @@ class ProviderList(Widget):
     class CreateRequested(Message):
         """Message posted when the create button is pressed."""
 
-        pass
-
     def compose(self) -> ComposeResult:
         yield Static("", id="providers-summary")
         yield ListView(id="providers-list")

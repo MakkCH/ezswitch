@@ -35,9 +35,7 @@ def compact_models(value: object) -> object:
         return value
     return tuple(
         dict.fromkeys(
-            item.strip()
-            for item in value
-            if isinstance(item, str) and item.strip()
+            item.strip() for item in value if isinstance(item, str) and item.strip()
         )
     )
 
@@ -86,7 +84,7 @@ class ProviderConfig(BaseModel):
     providers: dict[ProviderId, Provider] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def validate_provider_ids(self) -> "ProviderConfig":
+    def validate_provider_ids(self) -> ProviderConfig:
         """Ensure provider ids and the active pointer are valid."""
 
         if self.active is not None and self.active not in self.providers:

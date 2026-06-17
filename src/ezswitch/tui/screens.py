@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Optional
+from typing import ClassVar
 
 from pydantic import ValidationError
 from textual.app import ComposeResult
@@ -28,18 +28,18 @@ FIELD_LABELS = {
 class ProviderFormResult:
     """Result returned by the provider form modal."""
 
-    provider: Optional[Provider] = None
+    provider: Provider | None = None
     delete: bool = False
 
 
-class ProviderFormScreen(ModalScreen[Optional[ProviderFormResult]]):
+class ProviderFormScreen(ModalScreen[ProviderFormResult | None]):
     """Modal form for creating and editing providers."""
 
     CSS_PATH: ClassVar[CSSPathType | None] = "css/provider_form.tcss"
 
-    BINDINGS = [("escape", "cancel", "Cancel")]
+    BINDINGS: ClassVar[list[tuple[str, str, str]]] = [("escape", "cancel", "Cancel")]
 
-    def __init__(self, title: str, existing: Optional[Provider] = None) -> None:
+    def __init__(self, title: str, existing: Provider | None = None) -> None:
         """Create a provider form screen."""
 
         super().__init__()
@@ -52,7 +52,9 @@ class ProviderFormScreen(ModalScreen[Optional[ProviderFormResult]]):
         with VerticalScroll(id="provider-form"):
             yield Static(self.form_title, classes="title")
             yield from self.input_field("Name", "name", "Provider name")
-            yield from self.input_field("Base URL", "base_url", "https://example.com/v1")
+            yield from self.input_field(
+                "Base URL", "base_url", "https://example.com/v1"
+            )
             yield from self.input_field(
                 "API key",
                 "api_key",
@@ -141,7 +143,10 @@ class DeleteConfirmScreen(ModalScreen[bool]):
 
     CSS_PATH: ClassVar[CSSPathType | None] = "css/delete_confirm.tcss"
 
-    BINDINGS = [("escape", "cancel", "Cancel"), ("q", "cancel", "Cancel")]
+    BINDINGS: ClassVar[list[tuple[str, str, str]]] = [
+        ("escape", "cancel", "Cancel"),
+        ("q", "cancel", "Cancel"),
+    ]
 
     def __init__(self, app_name: str, provider: Provider) -> None:
         """Create a delete confirmation screen."""
@@ -173,7 +178,7 @@ class DeleteConfirmScreen(ModalScreen[bool]):
         self.dismiss(False)
 
 
-def api_key_placeholder(existing: Optional[Provider]) -> str:
+def api_key_placeholder(existing: Provider | None) -> str:
     """Return the API key placeholder for create or edit mode."""
 
     return "Required" if existing is None else "Leave blank to keep current key"

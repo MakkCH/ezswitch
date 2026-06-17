@@ -34,8 +34,9 @@ The app follows a plugin-per-app pattern. Each "app" (e.g., Claude Code, Codex) 
 1. `core/provider.py` — Loads/saves providers from `~/.config/ezswitch/{app}.providers.json`. Each file is a JSON object with top-level `name`, `active`, and `providers` fields. `active` is a provider UUID, and `providers` is a UUID-keyed object whose values have `name`, `base_url`, `api_key`, `model`, `note`, and arbitrary extra fields (all validated via Pydantic).
 2. `core/plugins.py` — Discovers app plugins from `src/ezswitch/apps/` (builtins) and `~/.config/ezswitch/apps/` (user overrides). Each plugin module defines an `AppPlugin` subclass with metadata and a `switch(provider)` method.
 3. `core/editors.py` — File format abstractions (JSON, YAML, TOML, INI) used by plugins to patch config files (e.g., `~/.claude/settings.json`).
-4. `tui/app.py` — The main Textual app coordinator. The rendered workspace has app tabs, a providers pane, and an inspector/model pane. Keyboard bindings: `s` switch, `c` create, `e` edit, `q` quit.
-5. `tui/screens.py` — Modal forms for creating/editing providers and confirming deletions.
+4. `tui/session.py` — Provider-session state and operations: selected app/provider, persistence, switching, deletion, and model sync.
+5. `tui/app.py` — The Textual app coordinator. The rendered workspace has app tabs, a providers pane, and an inspector/model pane. The app routes widget events to the provider session and owns screen/toast coordination.
+6. `tui/screens.py` — Modal forms for creating/editing providers and confirming deletions.
 
 ### Plugin System
 
